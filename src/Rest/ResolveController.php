@@ -125,7 +125,7 @@ final class ResolveController {
 			'id'           => $post->ID,
 			'post_type'    => $post->post_type,
 			'status'       => $post->post_status,
-			'modified_gmt' => ContentEditor::rfc3339( $post->post_modified_gmt ),
+			'modified_gmt' => ContentEditor::modified( $post ),
 			'builder'      => Environment::builder_for_post( $post->ID ),
 			'can_edit'     => current_user_can( 'edit_post', $post->ID ),
 		);

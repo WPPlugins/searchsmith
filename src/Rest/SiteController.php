@@ -7,8 +7,10 @@
 
 namespace Searchsmith\Rest;
 
+use Searchsmith\ContentOperations;
 use Searchsmith\Environment;
 use Searchsmith\Plugin;
+use Searchsmith\Redirects;
 use Searchsmith\Seo\Stores;
 
 defined( 'ABSPATH' ) || exit;
@@ -35,6 +37,29 @@ final class SiteController {
 		'unfiltered_html',
 		'install_plugins',
 		'activate_plugins',
+	);
+
+	/**
+	 * What this version of the connector can do, so Blaze offers only the
+	 * operations a site's connector supports.
+	 */
+	const FEATURES = array(
+		// Every write takes an op_key and applies it once; GET /changes/{op_key}.
+		'op_keys',
+		// GET /content/{id}/blocks.
+		'blocks',
+		// POST /content/{id}/operations.
+		'operations',
+		// POST /content/{id}/restore.
+		'restore',
+		// POST /posts, always as a draft.
+		'drafts',
+		// POST /content/{id}/status.
+		'status',
+		// POST /content/{id}/copy-blocks.
+		'copy_blocks',
+		// GET, POST and DELETE /redirects.
+		'redirects',
 	);
 
 	/**
@@ -83,6 +108,8 @@ final class SiteController {
 		return rest_ensure_response(
 			array(
 				'plugin_version'    => SEARCHSMITH_VERSION,
+				'features'          => self::FEATURES,
+				'operations'        => ContentOperations::OPS,
 				'wordpress_version' => $wp_version,
 				'php_version'       => PHP_VERSION,
 				'multisite'         => is_multisite(),
@@ -99,6 +126,7 @@ final class SiteController {
 				),
 				'page_builders'     => Environment::page_builders(),
 				'cache_plugins'     => Environment::cache_plugins(),
+				'redirect_plugins'  => Redirects::active_plugins(),
 				'user'              => array(
 					'id'           => $user->ID,
 					'roles'        => array_values( $user->roles ),

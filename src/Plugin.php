@@ -7,7 +7,11 @@
 
 namespace Searchsmith;
 
+use Searchsmith\Rest\BlocksController;
+use Searchsmith\Rest\ChangesController;
 use Searchsmith\Rest\ContentController;
+use Searchsmith\Rest\PostsController;
+use Searchsmith\Rest\RedirectsController;
 use Searchsmith\Rest\ResolveController;
 use Searchsmith\Rest\SiteController;
 
@@ -37,6 +41,8 @@ final class Plugin {
 
 		HeadOutput::register();
 		RevisionLabeler::register();
+		OpKeys::register();
+		Redirects::register();
 	}
 
 	/**
@@ -46,5 +52,9 @@ final class Plugin {
 		( new SiteController() )->register_routes();
 		( new ResolveController() )->register_routes();
 		( new ContentController() )->register_routes();
+		( new BlocksController() )->register_routes();
+		( new ChangesController() )->register_routes();
+		( new PostsController() )->register_routes();
+		( new RedirectsController() )->register_routes();
 	}
 }

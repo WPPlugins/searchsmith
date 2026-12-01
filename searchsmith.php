@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Searchsmith
  * Description:       Connects your site to Blaze.ai, which improves your content based on how it performs in Google Search.
- * Version:           0.1.0
+ * Version:           0.3.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            Blaze.ai
@@ -16,7 +16,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'SEARCHSMITH_VERSION', '0.1.0' );
+define( 'SEARCHSMITH_VERSION', '0.3.0' );
 define( 'SEARCHSMITH_FILE', __FILE__ );
 
 spl_autoload_register(

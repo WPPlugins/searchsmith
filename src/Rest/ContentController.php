@@ -9,6 +9,7 @@ namespace Searchsmith\Rest;
 
 use Searchsmith\ContentEditor;
 use Searchsmith\Environment;
+use Searchsmith\OpKeys;
 use Searchsmith\Plugin;
 use Searchsmith\Seo\Fields;
 use Searchsmith\Seo\Stores;
@@ -30,7 +31,7 @@ final class ContentController {
 			array(
 				'methods'             => \WP_REST_Server::READABLE,
 				'callback'            => array( $this, 'read_seo' ),
-				'permission_callback' => array( $this, 'can_edit' ),
+				'permission_callback' => array( Posts::class, 'can_edit' ),
 				'args'                => array( 'id' => array( 'type' => 'integer' ) ),
 			)
 		);
@@ -41,7 +42,7 @@ final class ContentController {
 			array(
 				'methods'             => \WP_REST_Server::CREATABLE,
 				'callback'            => array( $this, 'edit' ),
-				'permission_callback' => array( $this, 'can_edit' ),
+				'permission_callback' => array( Posts::class, 'can_edit' ),
 				'args'                => array(
 					'id'                    => array( 'type' => 'integer' ),
 					'expected_modified_gmt' => array(
@@ -57,24 +58,10 @@ final class ContentController {
 					'content'               => array( 'type' => 'string' ),
 					'excerpt'               => array( 'type' => 'string' ),
 					'seo'                   => Fields::schema(),
+					'op_key'                => OpKeys::schema( false ),
 				),
 			)
 		);
-	}
-
-	/**
-	 * Whether the caller may edit this post. A missing post is left to the
-	 * handler, which answers 404, as long as the caller can edit posts at all.
-	 *
-	 * @param \WP_REST_Request $request Request.
-	 * @return bool
-	 */
-	public function can_edit( \WP_REST_Request $request ) {
-		$post = get_post( (int) $request['id'] );
-		if ( ! $post ) {
-			return current_user_can( 'edit_posts' );
-		}
-		return current_user_can( 'edit_post', $post->ID );
 	}
 
 	/**
@@ -84,7 +71,7 @@ final class ContentController {
 	 * @return \WP_REST_Response|\WP_Error
 	 */
 	public function read_seo( \WP_REST_Request $request ) {
-		$post = $this->supported_post( (int) $request['id'] );
+		$post = Posts::supported( (int) $request['id'] );
 		if ( is_wp_error( $post ) ) {
 			return $post;
 		}
@@ -94,7 +81,7 @@ final class ContentController {
 			array(
 				'id'           => $post->ID,
 				'post_type'    => $post->post_type,
-				'modified_gmt' => ContentEditor::rfc3339( $post->post_modified_gmt ),
+				'modified_gmt' => ContentEditor::modified( $post ),
 				'seo_plugin'   => Environment::seo_plugin(),
 				'supported'    => null !== $store,
 				'builder'      => Environment::builder_for_post( $post->ID ),
@@ -110,9 +97,14 @@ final class ContentController {
 	 * @return \WP_REST_Response|\WP_Error
 	 */
 	public function edit( \WP_REST_Request $request ) {
-		$post = $this->supported_post( (int) $request['id'] );
+		$post = Posts::supported( (int) $request['id'] );
 		if ( is_wp_error( $post ) ) {
 			return $post;
+		}
+
+		$replay = OpKeys::replay( $request['op_key'], 'edit', $post->ID );
+		if ( null !== $replay ) {
+			return Posts::respond( $replay );
 		}
 
 		$params = array_intersect_key(
@@ -121,27 +113,14 @@ final class ContentController {
 		);
 
 		$result = ContentEditor::edit( $post, $params );
-		return is_wp_error( $result ) ? $result : rest_ensure_response( $result );
-	}
-
-	/**
-	 * The post, when it exists and is a kind of content Blaze manages: a
-	 * public post type shown in the REST API, other than attachments.
-	 *
-	 * @param int $id Post id.
-	 * @return \WP_Post|\WP_Error
-	 */
-	private function supported_post( $id ) {
-		$post = get_post( $id );
-		if ( ! $post || 'revision' === $post->post_type ) {
-			return new \WP_Error( 'searchsmith_not_found', __( 'No such post.', 'searchsmith' ), array( 'status' => 404 ) );
+		if ( is_wp_error( $result ) ) {
+			return $result;
 		}
 
-		$type = get_post_type_object( $post->post_type );
-		if ( ! $type || 'attachment' === $post->post_type || ! $type->public || ! $type->show_in_rest ) {
-			return new \WP_Error( 'searchsmith_unsupported_type', __( 'This kind of post is not managed by Blaze.', 'searchsmith' ), array( 'status' => 400 ) );
+		if ( null !== $request['op_key'] ) {
+			$result['op_key'] = (string) $request['op_key'];
+			OpKeys::record( $result['op_key'], 'edit', $post->ID, $result['revision_ids'] ? $result['revision_ids'][0] : $post->ID, $result );
 		}
-
-		return $post;
+		return rest_ensure_response( $result );
 	}
 }

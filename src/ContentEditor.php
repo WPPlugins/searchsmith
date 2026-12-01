@@ -91,11 +91,39 @@ final class ContentEditor {
 		$saved = get_post( $post->ID );
 		return array(
 			'id'           => $saved->ID,
-			'modified_gmt' => self::rfc3339( $saved->post_modified_gmt ),
+			'modified_gmt' => self::modified( $saved ),
 			'change_id'    => (string) $request['change_id'],
 			'revision_ids' => $revision_ids,
 			'seo'          => $store ? $store->read( $saved->ID ) : null,
 		);
+	}
+
+	/**
+	 * The post's last modification time in GMT, in the database's format.
+	 *
+	 * WordPress leaves `post_modified_gmt` empty (all zeros) on a draft that
+	 * was never saved again after it was created, while `post_modified`
+	 * holds the local time. The local time converted to GMT stands in then,
+	 * so a new draft has a real version to guard writes with.
+	 *
+	 * @param \WP_Post $post The post.
+	 * @return string
+	 */
+	public static function modified_mysql( \WP_Post $post ) {
+		if ( '0000-00-00 00:00:00' !== $post->post_modified_gmt ) {
+			return $post->post_modified_gmt;
+		}
+		return get_gmt_from_date( $post->post_modified );
+	}
+
+	/**
+	 * The post's last modification time in GMT, as the REST API shows it.
+	 *
+	 * @param \WP_Post $post The post.
+	 * @return string
+	 */
+	public static function modified( \WP_Post $post ) {
+		return self::rfc3339( self::modified_mysql( $post ) );
 	}
 
 	/**
@@ -116,44 +144,15 @@ final class ContentEditor {
 	 * @return \WP_Error|null
 	 */
 	private static function refusal( \WP_Post $post, array $request ) {
-		if ( 'trash' === $post->post_status ) {
-			return new \WP_Error( 'searchsmith_trashed', __( 'The post is in the trash.', 'searchsmith' ), array( 'status' => 409 ) );
-		}
-
-		$expected = self::parse_gmt( isset( $request['expected_modified_gmt'] ) ? (string) $request['expected_modified_gmt'] : '' );
-		if ( null === $expected ) {
-			return new \WP_Error( 'searchsmith_invalid_version', __( 'expected_modified_gmt is not a valid date.', 'searchsmith' ), array( 'status' => 400 ) );
-		}
-		if ( $expected !== $post->post_modified_gmt ) {
-			return new \WP_Error(
-				'searchsmith_stale',
-				__( 'The post changed since it was read.', 'searchsmith' ),
-				array(
-					'status'       => 409,
-					'modified_gmt' => self::rfc3339( $post->post_modified_gmt ),
-				)
-			);
-		}
-
-		if ( ! function_exists( 'wp_check_post_lock' ) ) {
-			require_once ABSPATH . 'wp-admin/includes/post.php';
-		}
-		$editing_user = wp_check_post_lock( $post->ID );
-		if ( $editing_user ) {
-			return new \WP_Error( 'searchsmith_locked', __( 'Someone has the post open in the editor.', 'searchsmith' ), array( 'status' => 423 ) );
+		$refusal = Guard::refusal( $post, isset( $request['expected_modified_gmt'] ) ? (string) $request['expected_modified_gmt'] : '' );
+		if ( $refusal ) {
+			return $refusal;
 		}
 
 		if ( array_key_exists( 'content', $request ) ) {
-			$builder = Environment::builder_for_post( $post->ID );
-			if ( $builder ) {
-				return new \WP_Error(
-					'searchsmith_builder_page',
-					__( 'The post is built with a page builder, so its content cannot be edited here.', 'searchsmith' ),
-					array(
-						'status'  => 409,
-						'builder' => $builder,
-					)
-				);
+			$refusal = Guard::builder_refusal( $post );
+			if ( $refusal ) {
+				return $refusal;
 			}
 		}
 
@@ -169,24 +168,5 @@ final class ContentEditor {
 		}
 
 		return null;
-	}
-
-	/**
-	 * Parses a date as UTC unless it names its own offset, and returns it in
-	 * the database's `Y-m-d H:i:s` format.
-	 *
-	 * @param string $value Date such as `2026-11-16T10:00:00`.
-	 * @return string|null
-	 */
-	private static function parse_gmt( $value ) {
-		if ( '' === $value ) {
-			return null;
-		}
-		try {
-			$date = new \DateTimeImmutable( $value, new \DateTimeZone( 'UTC' ) );
-		} catch ( \Exception $e ) {
-			return null;
-		}
-		return $date->setTimezone( new \DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
 	}
 }
